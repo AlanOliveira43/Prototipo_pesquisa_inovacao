@@ -13,17 +13,11 @@ from .documentos import Documento, abrir_documento, salvar_peca, validar
 from .ia import AssistenteIA, FalhaIA
 from .pecas import TIPOS, gerar_minuta
 from .pesquisa import buscar_fontes
-
-
-FUNDO = "#F2F3ED"
-BRANCO = "#FFFFFF"
-TEXTO = "#1C302C"
-SUAVE = "#4B635B"
-LINHA = "#D6DFD7"
-ESCURA = "#142D29"
-DESTAQUE = "#146452"
-TEXTO_LATERAL = "#D8E7DF"
-FONTE = "Segoe UI"
+from .visual import (
+    BRANCO, CAMPO, DESTAQUE, ESCURA, FAIXA, FUNDO,
+    FONTE, LINHA, MENU_ATIVO, MENU_HOVER, OURO, SERIFA, SUAVE, TEXTO, TEXTO_LATERAL,
+    Imagens, aplicar_tema,
+)
 
 
 @dataclass(frozen=True)
@@ -35,21 +29,31 @@ class Modulo:
     saida: str
     acao: str
     exemplo: str
+    dica_entrada: str
+    dica_saida: str
 
 
 MODULOS = {
     "contrato": Modulo("Análise de contratos", "Análise de contratos",
-                       "Localize cláusulas sensíveis e veja o que conferir em cada trecho.",
-                       "Texto do contrato", "Pontos de revisão", "Analisar contrato", exemplos.CONTRATO),
+                       "Encontre cláusulas sensíveis e veja o que conferir em cada trecho.",
+                       "Texto do contrato", "Pontos de revisão", "Analisar contrato", exemplos.CONTRATO,
+                       "Cole o texto do contrato ou importe um arquivo.",
+                       "Os pontos de revisão aparecem aqui depois da análise."),
     "pesquisa": Modulo("Pesquisa jurídica", "Pesquisa jurídica",
-                       "Consulte artigos de uma base demonstrativa de legislação brasileira.",
-                       "Pergunta ou referência", "Fontes encontradas", "Buscar fontes", exemplos.PESQUISA),
+                       "Encontre artigos de legislação brasileira e confira o texto oficial.",
+                       "Pergunta ou referência", "Fontes encontradas", "Buscar fontes", exemplos.PESQUISA,
+                       "Digite uma pergunta ou uma referência, como “art. 319 do CPC”.",
+                       "Depois da busca, consulte aqui os resumos e links oficiais."),
     "peca": Modulo("Editor de peças", "Editor de peças jurídicas",
-                   "Gere uma minuta com os dados disponíveis e revise o texto antes de exportar.",
-                   "Dados do caso", "Minuta editável", "Gerar minuta", exemplos.PECA),
+                   "Prepare, revise e exporte uma minuta de peça jurídica.",
+                   "Dados do caso", "Minuta editável", "Gerar minuta", exemplos.PECA,
+                   "Informe as partes, os fatos, os pedidos e os demais dados disponíveis.",
+                   "Escreva aqui, gere uma minuta ou abra um arquivo existente."),
     "processo": Modulo("Extração processual", "Extração processual",
-                       "Localize partes, datas, prazos expressos e determinações no documento.",
-                       "Texto do processo", "Informações encontradas", "Extrair informações", exemplos.PROCESSO),
+                       "Localize partes, datas, prazos e determinações em documentos processuais.",
+                       "Texto do processo", "Informações encontradas", "Extrair informações", exemplos.PROCESSO,
+                       "Cole o texto de uma decisão, intimação ou peça dos autos.",
+                       "Os dados encontrados aparecem aqui com os trechos de origem."),
 }
 ARQUIVOS = [("Documentos PDF, Word e texto", ("*.pdf", "*.docx", "*.txt")), ("Todos os arquivos", "*.*")]
 
@@ -62,20 +66,52 @@ class Bloco:
 
 
 class AreaTexto(tk.Frame):
-    def __init__(self, pai: tk.Misc, editavel: bool = True):
+    def __init__(self, pai: tk.Misc, editavel: bool = True, dica: str = "", icone: tk.PhotoImage | None = None):
         super().__init__(pai, bg=LINHA, padx=1, pady=1)
         self.editavel = editavel
+        self.fundo = BRANCO if editavel else CAMPO
         self.campo = tk.Text(self, wrap="word", undo=editavel, borderwidth=0, highlightthickness=0,
-                             bg=BRANCO if editavel else "#F9FBF8", fg=TEXTO, insertbackground=TEXTO,
-                             font=(FONTE, 11), padx=13, pady=11, spacing1=2, spacing3=2, width=18, height=8)
+                             bg=self.fundo, fg=TEXTO, insertbackground=TEXTO, selectbackground="#D5E8DF",
+                             selectforeground=TEXTO, font=(FONTE, 11), padx=15, pady=13, spacing1=2,
+                             spacing2=2, spacing3=3, width=14, height=6)
         barra = ttk.Scrollbar(self, orient="vertical", command=self.campo.yview)
         self.campo.configure(yscrollcommand=barra.set, state="normal" if editavel else "disabled")
         self.campo.pack(side="left", fill="both", expand=True)
-        barra.pack(side="right", fill="y")
-        self.campo.tag_configure("titulo", foreground=DESTAQUE, font=(FONTE, 11, "bold"), spacing1=4)
-        self.campo.tag_configure("link", foreground=DESTAQUE, underline=True)
+        barra.pack(side="right", fill="y", padx=(0, 2), pady=2)
+        self.campo.tag_configure("titulo", foreground=DESTAQUE, font=(FONTE, 11, "bold"), spacing1=5, spacing3=4)
+        self.campo.tag_configure("link", foreground=DESTAQUE, underline=True, spacing1=4)
         self.campo.bind("<Tab>", self._foco_seguinte)
         self.campo.bind("<Shift-Tab>", self._foco_anterior)
+        self.campo.bind("<FocusIn>", lambda evento: self.configure(bg=DESTAQUE))
+        self.campo.bind("<FocusOut>", lambda evento: self.configure(bg=LINHA))
+        self.aviso = None
+        if dica:
+            self.aviso = tk.Label(self.campo, text=dica, image=icone or "", compound="top",
+                                  bg=self.fundo, fg=SUAVE, font=(FONTE, 10), anchor="w" if editavel else "center",
+                                  justify="left" if editavel else "center", pady=0 if editavel else 6)
+            self.aviso.bind("<Button-1>", lambda evento: self.campo.focus_set())
+            self.campo.bind("<Configure>", self._ajustar_aviso)
+            self.campo.bind("<<Modified>>", self._alterado)
+            self._ver_aviso()
+
+    def _ajustar_aviso(self, evento) -> None:
+        largura = max(60, evento.width - 36)
+        self.aviso.configure(wraplength=largura if self.editavel else min(258, largura))
+
+    def _alterado(self, evento) -> None:
+        if self.campo.edit_modified():
+            self.campo.edit_modified(False)
+            self._ver_aviso()
+
+    def _ver_aviso(self) -> None:
+        if self.aviso is None:
+            return
+        if self.campo.compare("1.0", "!=", "end-1c"):
+            self.aviso.place_forget()
+        elif self.editavel:
+            self.aviso.place(x=17, y=15, relwidth=1, width=-36)
+        else:
+            self.aviso.place(relx=0.5, rely=0.48, anchor="center")
 
     def _foco_seguinte(self, evento):
         self.campo.tk_focusNext().focus_set()
@@ -93,6 +129,7 @@ class AreaTexto(tk.Frame):
         self.campo.replace("1.0", "end-1c", texto)
         self.campo.see("1.0")
         self.bloquear(False)
+        self._ver_aviso()
 
     def mostrar(self, blocos: list[Bloco]) -> None:
         self.campo.configure(state="normal")
@@ -113,6 +150,7 @@ class AreaTexto(tk.Frame):
             self.campo.insert("end", "\n")
         self.campo.see("1.0")
         self.bloquear(False)
+        self._ver_aviso()
 
     def bloquear(self, bloqueado: bool) -> None:
         self.campo.configure(state="disabled" if bloqueado or not self.editavel else "normal")
@@ -200,80 +238,202 @@ class Aplicativo:
     def __init__(self, janela: tk.Tk):
         self.janela = janela
         self.janela.title("Juris — Assistente jurídico")
-        self.janela.geometry("1120x650")
         self.janela.minsize(940, 600)
+        tela_largura, tela_altura = janela.winfo_screenwidth(), janela.winfo_screenheight()
+        largura = max(940, min(1230, tela_largura - 66))
+        altura = max(600, min(680, tela_altura - 84))
+        x = max(0, (tela_largura - largura) // 2)
+        y = max(0, (tela_altura - altura) // 2 - 15)
+        self.janela.geometry(f"{largura}x{altura}+{x}+{y}")
         self.janela.configure(bg=FUNDO)
         self.assistente = AssistenteIA.do_ambiente()
         self.permitir_ia = tk.BooleanVar(janela, value=False)
         self.ocupado = False
         self.paineis: dict[str, Painel] = {}
         self.navegacao: dict[str, tk.Button] = {}
+        self.marcadores: dict[str, tk.Frame] = {}
         self.tipo_peca = tk.StringVar(janela, value=TIPOS[0])
-        self._estilos()
+        self.imagens = Imagens(janela)
+        self.janela.iconphoto(True, self.imagens["marca-128"], self.imagens["marca-48"])
+        aplicar_tema(janela)
+        self._montar_lateral()
 
-        lateral = tk.Frame(janela, bg=ESCURA, width=218)
+        corpo = tk.Frame(janela, bg=FUNDO)
+        corpo.pack(side="left", fill="both", expand=True)
+        self._montar_barra(corpo)
+        self.principal = tk.Frame(corpo, bg=FUNDO)
+        self.principal.pack(fill="both", expand=True)
+        self.paginas = {"inicio": self._montar_inicio()}
+        for chave, modulo in MODULOS.items():
+            painel = self._montar_painel(chave, modulo)
+            self.paineis[chave] = painel
+            self.paginas[chave] = painel.moldura
+        self.ativa = None
+        self.mostrar("inicio")
+
+    def _montar_lateral(self) -> None:
+        lateral = tk.Frame(self.janela, bg=ESCURA, width=222)
         lateral.pack(side="left", fill="y")
         lateral.pack_propagate(False)
-        tk.Label(lateral, text="Juris", bg=ESCURA, fg=BRANCO, font=("Georgia", 30)).pack(anchor="w", padx=23, pady=(22, 0))
-        tk.Label(lateral, text="Assistente jurídico", bg=ESCURA, fg=TEXTO_LATERAL,
-                 font=(FONTE, 10)).pack(anchor="w", padx=25, pady=(0, 27))
+        marca = tk.Frame(lateral, bg=ESCURA)
+        marca.pack(fill="x", padx=20, pady=(23, 28))
+        tk.Label(marca, image=self.imagens["marca-48"], bg=ESCURA, bd=0).pack(side="left", padx=(0, 9))
+        assinatura = tk.Frame(marca, bg=ESCURA)
+        assinatura.pack(side="left")
+        tk.Label(assinatura, text="Juris", bg=ESCURA, fg=BRANCO, font=(SERIFA, 23), padx=0, pady=0).pack(anchor="w")
+        tk.Label(assinatura, text="Assistente jurídico", bg=ESCURA, fg=TEXTO_LATERAL, font=(FONTE, 9),
+                 padx=0, pady=0).pack(anchor="w")
+        tk.Frame(lateral, bg="#2E464B", height=1).pack(fill="x", padx=21, pady=(0, 13))
 
-        for chave, modulo in MODULOS.items():
-            botao = tk.Button(lateral, text=modulo.menu, anchor="w", bd=0, relief="flat", padx=11, pady=10,
-                              font=(FONTE, 11), bg=ESCURA, fg=TEXTO_LATERAL, activebackground="#255047",
-                              activeforeground=BRANCO, highlightbackground=ESCURA, highlightcolor="#85CCB8",
-                              highlightthickness=1, cursor="hand2", command=lambda nome=chave: self.mostrar(nome))
-            botao.pack(fill="x", padx=12, pady=2)
+        rotulos = {"inicio": "Início", **{chave: modulo.menu for chave, modulo in MODULOS.items()}}
+        for chave, rotulo in rotulos.items():
+            item = tk.Frame(lateral, bg=ESCURA)
+            item.pack(fill="x", padx=12, pady=2)
+            botao = tk.Button(item, text=f"  {rotulo}", image=self.imagens[f"{chave}-menu"], compound="left",
+                              anchor="w", bd=0, relief="flat", padx=12, pady=9, font=(FONTE, 10, "bold"),
+                              bg=ESCURA, fg=TEXTO_LATERAL, activebackground=MENU_HOVER, activeforeground=BRANCO,
+                              highlightthickness=1, highlightbackground=ESCURA, highlightcolor=OURO,
+                              cursor="hand2", command=lambda nome=chave: self.mostrar(nome))
+            botao.pack(fill="x")
+            botao.bind("<Return>", lambda evento, widget=botao: widget.invoke())
+            self.marcadores[chave] = tk.Frame(item, bg=OURO, width=3)
+            botao.bind("<Enter>", lambda evento, nome=chave: self._hover_menu(nome, True))
+            botao.bind("<Leave>", lambda evento, nome=chave: self._hover_menu(nome, False))
             self.navegacao[chave] = botao
 
-        opcoes = tk.Frame(lateral, bg=ESCURA)
-        opcoes.pack(side="bottom", fill="x", padx=23, pady=24)
-        tk.Frame(opcoes, bg="#38584F", height=1).pack(fill="x", pady=(0, 12))
+        opcoes = tk.Frame(lateral, bg=MENU_HOVER, highlightthickness=1, highlightbackground="#355158", padx=10, pady=10)
+        opcoes.pack(side="bottom", fill="x", padx=15, pady=17)
         self.botao_ia = tk.Checkbutton(opcoes, text="Usar IA pela OpenAI", variable=self.permitir_ia,
-                                      bg=ESCURA, fg=BRANCO, activebackground=ESCURA, activeforeground=BRANCO,
-                                      selectcolor="#365C53", disabledforeground="#A5B8B2", anchor="w",
-                                      highlightbackground=ESCURA, highlightcolor="#85CCB8", font=(FONTE, 10, "bold"))
+                                      bg=MENU_HOVER, fg=BRANCO, activebackground=MENU_HOVER,
+                                      activeforeground=BRANCO, selectcolor="#355158", disabledforeground=TEXTO_LATERAL,
+                                      anchor="w", padx=0, highlightbackground=MENU_HOVER, highlightcolor=OURO,
+                                      font=(FONTE, 9, "bold"), command=self._atualizar_modo)
         self.botao_ia.pack(anchor="w")
-        mensagem = ("Quando ativada, a IA recebe o texto da tarefa." if self.assistente.chave
-                    else "Modo local. Configure OPENAI_API_KEY para ativar a IA.")
+        mensagem = ("Ao ativar, o texto da tarefa é enviado à OpenAI." if self.assistente.chave
+                    else "Configure OPENAI_API_KEY para usar a IA.")
         if not self.assistente.chave:
             self.botao_ia.configure(state="disabled")
-        tk.Label(opcoes, text=mensagem, bg=ESCURA, fg=TEXTO_LATERAL, font=(FONTE, 10), justify="left",
-                 wraplength=167).pack(anchor="w", pady=(3, 0))
+        tk.Label(opcoes, text=mensagem, bg=MENU_HOVER, fg=TEXTO_LATERAL, font=(FONTE, 9), justify="left",
+                 padx=0, wraplength=163).pack(anchor="w", pady=(3, 0))
 
-        self.principal = tk.Frame(janela, bg=FUNDO)
-        self.principal.pack(side="left", fill="both", expand=True)
-        for chave, modulo in MODULOS.items():
-            self.paineis[chave] = self._montar_painel(chave, modulo)
-        self.ativa = "contrato"
-        self.mostrar(self.ativa)
+    def _hover_menu(self, chave: str, entrou: bool) -> None:
+        if chave != self.ativa:
+            self.navegacao[chave].configure(bg=MENU_HOVER if entrou else ESCURA)
 
-    def _estilos(self) -> None:
-        estilo = ttk.Style(self.janela)
-        estilo.theme_use("clam")
-        estilo.configure("TButton", font=(FONTE, 10), padding=(9, 6), background="#F6F8F4", foreground=TEXTO,
-                         bordercolor=LINHA, lightcolor="#F6F8F4", darkcolor="#F6F8F4", focuscolor=DESTAQUE)
-        estilo.map("TButton", background=[("active", "#E7EEE7")], foreground=[("disabled", "#6D7B72")])
-        estilo.configure("Acao.TButton", font=(FONTE, 10, "bold"), background=DESTAQUE, foreground=BRANCO,
-                         bordercolor=DESTAQUE, lightcolor=DESTAQUE, darkcolor=DESTAQUE, focuscolor=BRANCO)
-        estilo.map("Acao.TButton", background=[("disabled", "#DCE5DD"), ("active", "#104C40")],
-                   foreground=[("disabled", "#53665B")])
-        estilo.configure("Vertical.TScrollbar", background="#E1E9E1", troughcolor="#F6F8F4", arrowcolor=SUAVE,
-                         bordercolor=LINHA, lightcolor="#E1E9E1", darkcolor="#E1E9E1")
-        estilo.configure("TCombobox", padding=5, font=(FONTE, 10))
+    def _montar_barra(self, pai: tk.Frame) -> None:
+        barra = tk.Frame(pai, bg=BRANCO, padx=26, pady=10)
+        barra.pack(fill="x")
+        tk.Frame(pai, bg=LINHA, height=1).pack(fill="x")
+        self.rotulo_inicio = tk.Label(barra, text="Início", bg=BRANCO, fg=TEXTO, font=(FONTE, 11, "bold"), padx=0)
+        self.voltar = tk.Button(barra, text="  Início", image=self.imagens["voltar"], compound="left", bd=0,
+                                command=lambda: self.mostrar("inicio"), cursor="hand2", font=(FONTE, 10, "bold"),
+                                bg=BRANCO, fg=DESTAQUE, activebackground="#F0F6F2", activeforeground=TEXTO,
+                                highlightcolor=DESTAQUE, highlightbackground=BRANCO, highlightthickness=1)
+        self.voltar.bind("<Return>", lambda evento: self.voltar.invoke())
+        modo = tk.Frame(barra, bg="#E8F2EB", padx=9, pady=4)
+        modo.pack(side="right")
+        ponto = tk.Canvas(modo, width=8, height=8, bg="#E8F2EB", highlightthickness=0)
+        ponto.create_oval(0, 0, 7, 7, fill=DESTAQUE, outline="")
+        ponto.pack(side="left", padx=(0, 6))
+        self.rotulo_modo = tk.Label(modo, bg="#E8F2EB", fg=DESTAQUE, font=(FONTE, 9, "bold"), padx=0, pady=0)
+        self.rotulo_modo.pack(side="left")
+        self._atualizar_modo()
+
+    def _atualizar_modo(self) -> None:
+        self.rotulo_modo.configure(text="IA ativada" if self.permitir_ia.get() else "Modo local")
+
+    def _montar_inicio(self) -> tk.Frame:
+        pagina = tk.Frame(self.principal, bg=FUNDO, padx=26, pady=21)
+        faixa = tk.Canvas(pagina, bg=FAIXA, height=194, highlightthickness=0, bd=0)
+        faixa.pack(fill="x")
+        arte = faixa.create_image(0, 97, image=self.imagens["faixa"], anchor="e")
+        faixa.create_text(29, 68, text="Espaço de trabalho", font=(SERIFA, 30), fill=BRANCO, anchor="w")
+        subtitulo = faixa.create_text(32, 125, text="Escolha um módulo para trabalhar com seus documentos ou testar um exemplo fictício.",
+                                      width=377, font=(FONTE, 11), fill="#DCE8E7", anchor="w")
+
+        def ajustar_faixa(evento) -> None:
+            faixa.coords(arte, evento.width, 97)
+            faixa.itemconfigure(subtitulo, width=min(396, evento.width - 230))
+
+        faixa.bind("<Configure>", ajustar_faixa)
+        tk.Label(pagina, text="Módulos", bg=FUNDO, fg=TEXTO, font=(FONTE, 15, "bold"), padx=0, pady=0).pack(
+            anchor="w", pady=(17, 10))
+        grade = tk.Frame(pagina, bg=FUNDO)
+        grade.pack(fill="x")
+        grade.grid_columnconfigure((0, 1), weight=1, uniform="modulos")
+        for indice, (chave, modulo) in enumerate(MODULOS.items()):
+            cartao = self._cartao_modulo(grade, chave, modulo)
+            linha, coluna = divmod(indice, 2)
+            cartao.grid(row=linha, column=coluna, sticky="nsew", padx=(0, 6) if coluna == 0 else (6, 0), pady=(0, 11))
+        return pagina
+
+    def _cartao_modulo(self, pai: tk.Frame, chave: str, modulo: Modulo) -> tk.Frame:
+        cartao = tk.Frame(pai, bg=BRANCO, highlightthickness=1, highlightbackground=LINHA, padx=14, pady=11)
+        cartao.grid_columnconfigure(1, weight=1)
+        arte = tk.Label(cartao, bg=BRANCO, image=self.imagens[f"{chave}-tile"], bd=0, cursor="hand2")
+        arte.grid(row=0, column=0, rowspan=2, sticky="n", padx=(0, 11), pady=(4, 0))
+        titulo = tk.Button(cartao, text=modulo.menu, bg=BRANCO, fg=TEXTO, anchor="w", padx=0, pady=0,
+                           bd=0, highlightthickness=0, activebackground=BRANCO, activeforeground=DESTAQUE,
+                           cursor="hand2", font=(FONTE, 12, "bold"), command=lambda: self.mostrar(chave))
+        titulo.grid(row=0, column=1, sticky="w")
+        detalhe = tk.Label(cartao, text=modulo.descricao, bg=BRANCO, fg=SUAVE, font=(FONTE, 10),
+                           justify="left", wraplength=270, anchor="nw", padx=0, pady=0, cursor="hand2")
+        detalhe.grid(row=1, column=1, sticky="nsew", pady=(3, 0))
+        seta = tk.Label(cartao, image=self.imagens["seta"], bg=BRANCO, bd=0, cursor="hand2")
+        seta.grid(row=0, column=2, rowspan=2, sticky="e", padx=(9, 0))
+
+        def ajustar_cartao(evento) -> None:
+            detalhe.configure(wraplength=max(135, evento.width - 114))
+
+        def destacar(ativo: bool) -> None:
+            fundo = "#F5F9F6" if ativo else BRANCO
+            cartao.configure(highlightbackground="#8EB8A4" if ativo else LINHA)
+            for parte in (cartao, arte, titulo, detalhe, seta):
+                parte.configure(bg=fundo)
+            titulo.configure(activebackground=fundo)
+
+        def restaurar(evento) -> None:
+            x, y = evento.x_root - cartao.winfo_rootx(), evento.y_root - cartao.winfo_rooty()
+            if not (0 <= x < cartao.winfo_width() and 0 <= y < cartao.winfo_height()):
+                destacar(titulo.focus_get() == titulo)
+
+        cartao.bind("<Configure>", ajustar_cartao)
+        titulo.bind("<Return>", lambda evento: titulo.invoke())
+        titulo.bind("<FocusIn>", lambda evento: destacar(True))
+        titulo.bind("<FocusOut>", lambda evento: destacar(False))
+        for parte in (cartao, arte, titulo, detalhe, seta):
+            parte.bind("<Enter>", lambda evento: destacar(True))
+            parte.bind("<Leave>", restaurar)
+            if parte is not titulo:
+                parte.bind("<Button-1>", lambda evento: titulo.invoke())
+        return cartao
 
     def _montar_painel(self, chave: str, modulo: Modulo) -> Painel:
-        moldura = tk.Frame(self.principal, bg=FUNDO, padx=24, pady=22)
-        tk.Label(moldura, text=modulo.titulo, bg=FUNDO, fg=TEXTO, font=("Georgia", 27), anchor="w").pack(fill="x")
-        tk.Label(moldura, text=modulo.descricao, bg=FUNDO, fg=SUAVE, font=(FONTE, 11), anchor="w").pack(fill="x", pady=(4, 19))
+        moldura = tk.Frame(self.principal, bg=FUNDO, padx=26, pady=20)
+        cabecalho = tk.Frame(moldura, bg=FUNDO)
+        cabecalho.pack(fill="x", pady=(0, 17))
+        icone = self.imagens[f"{chave}-tile"]
+        tk.Label(cabecalho, bg=FUNDO, image=icone, bd=0).pack(side="left", padx=(0, 11), anchor="n", pady=3)
+        rotulos = tk.Frame(cabecalho, bg=FUNDO)
+        rotulos.pack(side="left", fill="x", expand=True)
+        tk.Label(rotulos, text=modulo.titulo, bg=FUNDO, fg=TEXTO, font=(SERIFA, 26), padx=0, pady=0,
+                 anchor="w").pack(fill="x")
+        descricao = tk.Label(rotulos, text=modulo.descricao, bg=FUNDO, fg=SUAVE, font=(FONTE, 10),
+                             padx=0, pady=0, anchor="w", justify="left")
+        descricao.pack(fill="x", pady=(4, 0))
+        rotulos.bind("<Configure>", lambda evento: descricao.configure(wraplength=max(140, evento.width)))
 
-        rodape = tk.Frame(moldura, bg=FUNDO)
-        rodape.pack(side="bottom", fill="x", pady=(13, 0))
+        rodape = tk.Frame(moldura, bg=BRANCO, highlightthickness=1, highlightbackground=LINHA, padx=10, pady=8)
+        rodape.pack(side="bottom", fill="x", pady=(12, 0))
         estado = tk.StringVar(moldura, value="Use um exemplo fictício para testar este módulo.")
-        tk.Label(rodape, textvariable=estado, bg=FUNDO, fg=SUAVE, font=(FONTE, 10), anchor="w",
-                 justify="left", wraplength=645).pack(side="left", fill="x", expand=True, anchor="center")
         principal = ttk.Button(rodape, text=modulo.acao, style="Acao.TButton", command=lambda: self.executar(chave))
         principal.pack(side="right", padx=(12, 0))
+        rodape_texto = tk.Frame(rodape, bg=BRANCO)
+        rodape_texto.pack(side="left", fill="x", expand=True, padx=(5, 0))
+        estado_label = tk.Label(rodape_texto, textvariable=estado, bg=BRANCO, fg=SUAVE, font=(FONTE, 10),
+                                anchor="w", justify="left", padx=0, pady=0)
+        estado_label.pack(fill="x")
+        rodape_texto.bind("<Configure>", lambda evento: estado_label.configure(wraplength=max(100, evento.width)))
 
         grade = tk.Frame(moldura, bg=FUNDO)
         grade.pack(fill="both", expand=True)
@@ -285,46 +445,66 @@ class Aplicativo:
         direita.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
         for coluna, rotulo in ((esquerda, modulo.entrada), (direita, modulo.saida)):
-            tk.Label(coluna, text=rotulo, bg=BRANCO, fg=TEXTO, font=(FONTE, 13, "bold"), anchor="w").pack(fill="x", pady=(0, 8))
+            tk.Label(coluna, text=rotulo, bg=BRANCO, fg=TEXTO, font=(FONTE, 12, "bold"), padx=0, pady=0,
+                     anchor="w").pack(fill="x", pady=(0, 8))
 
         barra_esq = tk.Frame(esquerda, bg=BRANCO)
         barra_dir = tk.Frame(direita, bg=BRANCO)
         barra_esq.pack(side="top", fill="x", pady=(0, 9))
         barra_dir.pack(side="top", fill="x", pady=(0, 9))
+        barra_esq.pack_propagate(False)
+        barra_dir.pack_propagate(False)
         acoes = [principal]
 
         if chave in {"contrato", "processo"}:
-            acoes.append(self._botao(barra_esq, "Importar arquivo", lambda: self.importar(chave)))
+            acoes.append(self._botao(barra_esq, "Importar", lambda: self.importar(chave)))
         if chave == "peca":
-            tipos = ttk.Combobox(barra_esq, values=TIPOS, textvariable=self.tipo_peca, width=15, state="readonly",
+            tipos = ttk.Combobox(barra_esq, values=TIPOS, textvariable=self.tipo_peca, width=13, state="readonly",
                                   font=(FONTE, 10))
-            tipos.pack(side="left", padx=(0, 5))
+            tipos.pack(side="left", padx=(0, 6))
             acoes.append(tipos)
-            acoes.extend([self._botao(barra_dir, "Abrir minuta", lambda: self.importar("peca", minuta=True)),
+            acoes.extend([self._botao(barra_dir, "Abrir", lambda: self.importar("peca", minuta=True)),
                           self._botao(barra_dir, "Revisar com IA", self.revisar),
                           self._botao(barra_dir, "Salvar", self.salvar)])
         else:
-            dica = "Resumo editorial e link oficial por artigo" if chave == "pesquisa" else "Evidências com indicação de origem"
-            tk.Label(barra_dir, text=dica, bg=BRANCO, fg=SUAVE, height=2, font=(FONTE, 9), anchor="w").pack(fill="x")
+            dica = "Resumos e links do Planalto" if chave == "pesquisa" else "Referências por página ou linha"
+            tk.Label(barra_dir, text=dica, bg=BRANCO, fg=SUAVE, font=(FONTE, 9), anchor="w", padx=0).pack(side="left")
 
-        acoes.append(self._botao(barra_esq, "Carregar exemplo", lambda: self.carregar_exemplo(chave)))
-        entrada = AreaTexto(esquerda)
+        acoes.append(self._botao(barra_esq, "Usar exemplo", lambda: self.carregar_exemplo(chave)))
+        altura_barra = max(controle.winfo_reqheight() for barra in (barra_esq, barra_dir) for controle in barra.winfo_children())
+        for barra in (barra_esq, barra_dir):
+            barra.configure(height=altura_barra)
+        entrada = AreaTexto(esquerda, dica=modulo.dica_entrada)
         entrada.pack(fill="both", expand=True)
-        saida = AreaTexto(direita, editavel=chave == "peca")
+        saida = AreaTexto(direita, editavel=chave == "peca", dica=modulo.dica_saida,
+                          icone=icone if chave != "peca" else None)
         saida.pack(fill="both", expand=True)
         return Painel(moldura, entrada, saida, estado, acoes)
 
     def _botao(self, pai: tk.Misc, texto: str, comando: Callable) -> ttk.Button:
-        botao = ttk.Button(pai, text=texto, command=comando)
+        botao = ttk.Button(pai, text=texto, command=comando, width=0)
         botao.pack(side="left", padx=(0, 5))
         return botao
 
     def mostrar(self, chave: str) -> None:
-        self.paineis[self.ativa].moldura.pack_forget()
-        self.navegacao[self.ativa].configure(bg=ESCURA, fg=TEXTO_LATERAL)
-        self.paineis[chave].moldura.pack(fill="both", expand=True)
-        self.navegacao[chave].configure(bg="#255047", fg=BRANCO)
+        if self.ativa == chave:
+            return
+        if self.ativa is not None:
+            self.paginas[self.ativa].pack_forget()
+            self.marcadores[self.ativa].place_forget()
+            self.navegacao[self.ativa].configure(bg=ESCURA, fg=TEXTO_LATERAL, activebackground=MENU_HOVER,
+                                                 image=self.imagens[f"{self.ativa}-menu"])
         self.ativa = chave
+        self.paginas[chave].pack(fill="both", expand=True)
+        self.navegacao[chave].configure(bg=MENU_ATIVO, fg=BRANCO, activebackground=MENU_ATIVO,
+                                        image=self.imagens[f"{chave}-ativo"])
+        self.marcadores[chave].place(x=1, y=5, relheight=1, height=-10)
+        self.rotulo_inicio.pack_forget()
+        self.voltar.pack_forget()
+        if chave == "inicio":
+            self.rotulo_inicio.pack(side="left")
+        else:
+            self.voltar.pack(side="left")
 
     def carregar_exemplo(self, chave: str) -> None:
         painel = self.paineis[chave]
@@ -404,22 +584,25 @@ class Aplicativo:
             dialogo = tk.Toplevel(self.janela, bg=FUNDO)
             dialogo.title("Proposta de revisão")
             dialogo.geometry("760x590")
+            dialogo.minsize(540, 410)
             dialogo.transient(self.janela)
-            tk.Label(dialogo, text="Confira a proposta antes de substituir a minuta.", bg=FUNDO, fg=TEXTO,
-                     font=(FONTE, 12, "bold")).pack(anchor="w", padx=18, pady=(14, 9))
+            tk.Label(dialogo, text="Proposta de revisão", bg=FUNDO, fg=TEXTO, font=(SERIFA, 22), padx=0).pack(
+                anchor="w", padx=22, pady=(16, 3))
+            tk.Label(dialogo, text="Confira a sugestão antes de aplicar as alterações.", bg=FUNDO, fg=SUAVE,
+                     font=(FONTE, 10), padx=0).pack(anchor="w", padx=22, pady=(0, 13))
             previa = AreaTexto(dialogo, editavel=False)
-            previa.pack(expand=True, fill="both", padx=18)
+            previa.pack(expand=True, fill="both", padx=22)
             previa.escrever(proposta)
             botoes = tk.Frame(dialogo, bg=FUNDO)
-            botoes.pack(pady=12)
+            botoes.pack(anchor="e", padx=22, pady=14)
 
             def aplicar() -> None:
                 painel.saida.escrever(proposta)
                 painel.estado.set("Revisão aplicada à minuta.")
                 dialogo.destroy()
 
-            ttk.Button(botoes, text="Aplicar revisão", style="Acao.TButton", command=aplicar).pack(side="left", padx=5)
             self._botao(botoes, "Fechar proposta", dialogo.destroy)
+            ttk.Button(botoes, text="Aplicar revisão", style="Acao.TButton", command=aplicar).pack(side="left", padx=(4, 0))
             dialogo.bind("<Escape>", lambda evento: dialogo.destroy())
             dialogo.grab_set()
             dialogo.focus_set()
