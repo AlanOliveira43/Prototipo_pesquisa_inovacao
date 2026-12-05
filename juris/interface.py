@@ -280,7 +280,8 @@ class Aplicativo:
         tk.Label(marca, image=self.imagens["marca-48"], bg=ESCURA, bd=0).pack(side="left", padx=(0, 9))
         assinatura = tk.Frame(marca, bg=ESCURA)
         assinatura.pack(side="left")
-        tk.Label(assinatura, text="Juris", bg=ESCURA, fg=BRANCO, font=(SERIFA, 23), padx=0, pady=0).pack(anchor="w")
+        tk.Label(assinatura, text="Juris", bg=ESCURA, fg=BRANCO, font=(SERIFA, 23, "italic"),
+                 padx=0, pady=0).pack(anchor="w")
         tk.Label(assinatura, text="Assistente jurídico", bg=ESCURA, fg=TEXTO_LATERAL, font=(FONTE, 9),
                  padx=0, pady=0).pack(anchor="w")
         tk.Frame(lateral, bg="#2E464B", height=1).pack(fill="x", padx=21, pady=(0, 13))
@@ -303,18 +304,18 @@ class Aplicativo:
 
         opcoes = tk.Frame(lateral, bg=MENU_HOVER, highlightthickness=1, highlightbackground="#355158", padx=10, pady=10)
         opcoes.pack(side="bottom", fill="x", padx=15, pady=17)
-        self.botao_ia = tk.Checkbutton(opcoes, text="Usar IA pela OpenAI", variable=self.permitir_ia,
-                                      bg=MENU_HOVER, fg=BRANCO, activebackground=MENU_HOVER,
-                                      activeforeground=BRANCO, selectcolor="#355158", disabledforeground=TEXTO_LATERAL,
-                                      anchor="w", padx=0, highlightbackground=MENU_HOVER, highlightcolor=OURO,
-                                      font=(FONTE, 9, "bold"), command=self._atualizar_modo)
-        self.botao_ia.pack(anchor="w")
-        mensagem = ("Ao ativar, o texto da tarefa é enviado à OpenAI." if self.assistente.chave
-                    else "Configure OPENAI_API_KEY para usar a IA.")
-        if not self.assistente.chave:
-            self.botao_ia.configure(state="disabled")
-        tk.Label(opcoes, text=mensagem, bg=MENU_HOVER, fg=TEXTO_LATERAL, font=(FONTE, 9), justify="left",
-                 padx=0, wraplength=163).pack(anchor="w", pady=(3, 0))
+        # self.botao_ia = tk.Checkbutton(opcoes, text="Usar IA pela OpenAI", variable=self.permitir_ia,
+        #                               bg=MENU_HOVER, fg=BRANCO, activebackground=MENU_HOVER,
+        #                               activeforeground=BRANCO, selectcolor="#355158", disabledforeground=TEXTO_LATERAL,
+        #                               anchor="w", padx=0, highlightbackground=MENU_HOVER, highlightcolor=OURO,
+        #                               font=(FONTE, 9, "bold"), command=self._atualizar_modo)
+        # self.botao_ia.pack(anchor="w")
+        # mensagem = ("Ao ativar, o texto da tarefa é enviado à OpenAI." if self.assistente.chave
+        #             else "Configure OPENAI_API_KEY para usar a IA.")
+        # if not self.assistente.chave:
+        #     self.botao_ia.configure(state="disabled")
+        # tk.Label(opcoes, text=mensagem, bg=MENU_HOVER, fg=TEXTO_LATERAL, font=(FONTE, 9), justify="left",
+        #          padx=0, wraplength=163).pack(anchor="w", pady=(3, 0))
 
     def _hover_menu(self, chave: str, entrou: bool) -> None:
         if chave != self.ativa:
